@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, time, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import CalendarEvent, Notification, NotificationPreference, Task, TaskReminder, User
 from app.services.date_resolver import safe_zoneinfo
+
+logger = logging.getLogger(__name__)
 
 
 def get_or_create_preferences(db: Session, user_id: uuid.UUID) -> NotificationPreference:
@@ -129,13 +132,37 @@ def process_due_reminders(
     now_utc: datetime | None = None,
     user_id: uuid.UUID | None = None,
     max_attempts: int = 3,
+    stale_processing_seconds: int = 300,
 ) -> dict[str, int]:
-    """Idempotently deliver due TaskReminders with row-level locking on PostgreSQL."""
+    """Idempotently deliver due TaskReminders with stale-lock recovery, backoff, and SKIP LOCKED."""
     now = now_utc or datetime.now(timezone.utc)
+
+    # 1. Recover reminders left in 'processing' after a worker crash
+    stale_cutoff = now - timedelta(seconds=stale_processing_seconds)
+    stale_stmt = select(TaskReminder).where(
+        TaskReminder.status == "processing",
+        or_(
+            TaskReminder.last_attempted_at.is_(None),
+            TaskReminder.last_attempted_at <= stale_cutoff,
+        ),
+    )
+    if user_id is not None:
+        stale_stmt = stale_stmt.where(TaskReminder.user_id == user_id)
+    recovered = 0
+    for stale_rem in db.scalars(stale_stmt):
+        stale_rem.status = "pending"
+        stale_rem.last_error = "Recovered from stale processing state"
+        recovered += 1
+    if recovered:
+        logger.warning("Recovered %d stale processing reminder(s).", recovered)
+        db.flush()
+
+    # 2. Select pending reminders that are due and past any retry backoff window
     stmt = select(TaskReminder).where(
         TaskReminder.status == "pending",
         TaskReminder.scheduled_for <= now,
         TaskReminder.attempts < max_attempts,
+        or_(TaskReminder.next_retry_at.is_(None), TaskReminder.next_retry_at <= now),
     )
     if user_id is not None:
         stmt = stmt.where(TaskReminder.user_id == user_id)
@@ -154,6 +181,7 @@ def process_due_reminders(
     failed = 0
 
     for rem in due:
+        rem.status = "processing"
         rem.last_attempted_at = now
         task = db.get(Task, rem.task_id)
         user = db.get(User, rem.user_id)
@@ -179,6 +207,7 @@ def process_due_reminders(
         if existing_notif is not None:
             rem.status = "delivered"
             rem.delivered_at = rem.delivered_at or now
+            rem.next_retry_at = None
             continue
 
         label = "at deadline" if rem.offset_minutes == 0 else f"in {rem.offset_minutes} min"
@@ -200,6 +229,7 @@ def process_due_reminders(
             rem.status = "delivered"
             rem.delivered_at = now
             rem.attempts += 1
+            rem.next_retry_at = None
             rem.last_error = None
             db.flush()
             delivered += 1
@@ -209,12 +239,20 @@ def process_due_reminders(
             rem.last_error = type(exc).__name__
             if rem.attempts >= max_attempts:
                 rem.status = "failed"
+                rem.next_retry_at = None
+                logger.error("Reminder %s permanently failed after %d attempts: %s", rem.id, rem.attempts, rem.last_error)
+            else:
+                rem.status = "pending"
+                backoff_seconds = min(3600, 60 * (2 ** (rem.attempts - 1)))
+                rem.next_retry_at = now + timedelta(seconds=backoff_seconds)
+                logger.warning("Reminder %s retry %d scheduled in %ds.", rem.id, rem.attempts, backoff_seconds)
             failed += 1
             continue
 
     db.commit()
     return {
         "checked": len(due),
+        "recovered": recovered,
         "delivered": delivered,
         "cancelled": cancelled,
         "quiet_hours_deferred": deferred,

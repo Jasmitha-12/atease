@@ -149,7 +149,8 @@
 - [x] Added backend-only `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` config fields and `.env.example` placeholders.
 - [x] Added PWA service worker (`apps/web/public/sw.js`) for `push` and `notificationclick` events.
 - [x] Added **Speak Briefing** button in `/notifications` using the single-playback ElevenLabs TTS controller.
-- [x] Verified full automated suites: backend `pytest` (**35 passed, 0 failed, 1 warning**), frontend `npm run typecheck` (**0 errors**), `npm test` (**8 passed, 0 failed**), `npm run build` (**13/13 static routes**).
+- [x] Added `next_retry_at` column via Alembic migration `20261229_0007` (applied live to PostgreSQL: `20261229_0007 (head)`), stale `processing` recovery (`>300s`), exponential backoff retries, unread notification bell badge in `AppShell.tsx`, notification deep links (`/tasks` / `/calendar`), `10m` default reminder option, and Push subscription status readout.
+- [x] Verified full automated suites: backend `pytest` (**36 passed, 0 failed, 1 warning**), frontend `npm run typecheck` (**0 errors**), `npm test` (**8 passed, 0 failed**), `npm run build` (**13/13 static routes**).
 - [x] Updated `PHASE2C_NOTIFICATION_REPORT.md`, `TASKS.md`, `README.md`, `MASTER_PLAN.md`, and `PHASE2_IMPLEMENTATION_REPORT.md`.
 - [ ] Live Web/PWA Push subscription & delivery test (requires VAPID keys in `.env` and explicit user authorization).
 - [ ] Physical-device FCM native mobile push delivery (planned for Phase 3; stub only).

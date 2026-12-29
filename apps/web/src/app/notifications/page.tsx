@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Bell, CheckCheck, Clock, Plus, RefreshCw, Repeat, Sun, Volume2, X } from "lucide-react";
+import Link from "next/link";
+import { Bell, CheckCheck, Clock, ExternalLink, Plus, RefreshCw, Repeat, Sun, Volume2, X } from "lucide-react";
 
 import { useAuth } from "@/components/AuthProvider";
 import { defaultTTSProvider } from "@/components/voice/tts";
@@ -31,6 +32,8 @@ export default function NotificationsPage() {
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
   const [briefing, setBriefing] = useState<DailyBriefing | null>(null);
   const [rules, setRules] = useState<RecurringTaskRule[]>([]);
+  const [pushConfigured, setPushConfigured] = useState(false);
+  const [pushSubsCount, setPushSubsCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -44,16 +47,20 @@ export default function NotificationsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [notifs, p, b, r] = await Promise.all([
+      const [notifs, p, b, r, vapid, subs] = await Promise.all([
         api.listNotifications(tab),
         api.getNotificationPreferences(),
         api.getDailyBriefing(),
         api.listRecurrenceRules(),
+        api.getVapidPublicKey().catch(() => ({ configured: false, public_key: null })),
+        api.listPushSubscriptions().catch(() => []),
       ]);
       setItems(notifs);
       setPrefs(p);
       setBriefing(b);
       setRules(r);
+      setPushConfigured(vapid.configured);
+      setPushSubsCount(subs.length);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to load notifications.");
     } finally {
@@ -234,6 +241,13 @@ export default function NotificationsPage() {
                       <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-500">
                         <Clock className="h-3 w-3" />
                         {formatDateTime(n.created_at, tz)} · <span className="capitalize">{n.status}</span>
+                        <Link
+                          href={n.task_id ? "/tasks" : "/calendar"}
+                          className="inline-flex items-center gap-0.5 text-indigo-400 hover:text-indigo-300"
+                        >
+                          {n.task_id ? "View task" : "View calendar"}
+                          <ExternalLink className="h-2.5 w-2.5" />
+                        </Link>
                       </div>
                     </div>
                     <button
@@ -284,7 +298,7 @@ export default function NotificationsPage() {
                   onChange={(e) => void handleSavePrefs({ default_reminder_minutes: Number(e.target.value) })}
                   className="rounded border border-zinc-700 bg-canvas px-2 py-1 text-white"
                 >
-                  {[5, 15, 30, 60, 120, 1440, 2880].map((m) => (
+                  {[5, 10, 15, 30, 60, 120, 1440, 2880].map((m) => (
                     <option key={m} value={m}>
                       {m < 60 ? `${m}m` : m < 1440 ? `${m / 60}h` : `${m / 1440}d`}
                     </option>
@@ -323,6 +337,16 @@ export default function NotificationsPage() {
                   className="accent-indigo-500"
                 />
               </label>
+              <div className="border-t border-zinc-800 pt-2 text-[11px] text-zinc-400">
+                Web/PWA Push:{" "}
+                <strong className={pushConfigured ? "text-emerald-300" : "text-amber-300"}>
+                  {pushConfigured
+                    ? pushSubsCount > 0
+                      ? `Subscribed (${pushSubsCount})`
+                      : "Ready (not subscribed)"
+                    : "Not configured (VAPID keys missing)"}
+                </strong>
+              </div>
             </section>
           )}
 

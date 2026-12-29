@@ -1,7 +1,17 @@
 # Environment
 .env
 .env.local
+.env.production
 .env.*.local
+!.env.example
+!.env.production.example
+
+# SSH keys & certificates (never commit private keys)
+*.key
+*.pem
+id_rsa*
+id_ed25519*
+deploy/certbot/
 
 # Python
 __pycache__/

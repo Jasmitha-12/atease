@@ -121,19 +121,19 @@ http://localhost:8000/api/v1/integrations/google-calendar/callback
 
 ## 7. Phase 2C.2 — Persistent Notification Engine (2026-12-29)
 
-- **Alembic Migration:** `20261229_0006_push_subscriptions_and_reminder_hardening.py` (applied live: **`20261229_0006 (head)`**).
-  - Extended `task_reminders` with `delivery_channel` and `last_attempted_at`.
+- **Alembic Migrations:** `20261229_0006_push_subscriptions_and_reminder_hardening.py` and `20261229_0007_reminder_retry_backoff.py` (applied live: **`20261229_0007 (head)`**).
+  - Extended `task_reminders` with `delivery_channel`, `last_attempted_at`, and `next_retry_at`.
   - Added `push_subscriptions` table for user-scoped Web/PWA Push endpoints.
 - **Hardening & Delivery Channels:**
-  - `process_due_reminders(...)` now uses PostgreSQL `WITH FOR UPDATE SKIP LOCKED`, bounded retries (`max_attempts=3`), and duplicate-prevention notes for Google-synced reminders.
+  - `process_due_reminders(...)` now uses stale `processing` recovery (`>300s`), PostgreSQL `WITH FOR UPDATE SKIP LOCKED`, bounded exponential backoff retries (`max_attempts=3`), and duplicate-prevention notes for Google-synced reminders.
   - Added `apps/api/app/services/notification_channels.py` (`InAppDeliveryAdapter`, `WebPushDeliveryAdapter`, `FCMDeliveryAdapterStub`).
   - Added backend-only `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` settings and `.env.example` entries.
   - Added `GET /api/v1/notifications/unread-count`, `GET /api/v1/notifications/push/vapid-public-key`, and Push Subscription CRUD routes.
-  - Added PWA service worker `apps/web/public/sw.js` and **Speak Briefing** button in `/notifications` (single-playback ElevenLabs TTS controller).
+  - Added unread notification bell badge in `AppShell.tsx`, notification deep links (`/tasks` / `/calendar`), `10m` default reminder option, Push status readout, PWA service worker `apps/web/public/sw.js`, and **Speak Briefing** button in `/notifications` (single-playback ElevenLabs TTS controller).
 - **Automated Verification (2026-12-29):**
-  - Backend `pytest`: **35 passed, 0 failed, 1 warning** (11.27s).
+  - Backend `pytest`: **36 passed, 0 failed, 1 warning** (12.81s).
   - Frontend `npm run typecheck`: **0 errors**.
-  - Frontend `npm test` (Vitest): **4 files, 8 passed, 0 failed**.
+  - Frontend `npm test` (Vitest): **4 files, 8 passed, 0 failed** (4.48s).
   - Frontend `npm run build` (`next build`): **13/13 static routes generated**.
 - **Unverified / Pending User Action:**
   - Live Web/PWA Push delivery requires configuring `VAPID_*` keys in `.env` and an explicit browser subscription test.

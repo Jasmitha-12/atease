@@ -82,9 +82,59 @@ def test_unread_count_and_last_attempted_at_tracking(
     assert res["delivered"] == 1
     assert res["failed"] == 0
 
-    rem = db_session.scalar(select(TaskReminder).where(TaskReminder.task_id == t["id"])) if False else db_session.scalar(select(TaskReminder))
+    rem = db_session.scalar(select(TaskReminder))
     assert rem is not None
     assert rem.last_attempted_at is not None
     assert rem.status == "delivered"
 
     assert client.get("/api/v1/notifications/unread-count", headers=headers).json() == {"unread": 1}
+
+
+def test_stale_processing_recovery_and_retry_backoff(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    headers, _ = register_and_headers(client, email="recovery@example.com")
+    client.patch("/api/v1/notifications/preferences", headers=headers, json={"quiet_hours_enabled": False})
+
+    due = datetime(2026, 12, 30, 15, 0, tzinfo=timezone.utc)
+    client.post(
+        "/api/v1/tasks",
+        headers=headers,
+        json={"title": "Submit report", "due_at": due.isoformat(), "priority": "high"},
+    )
+    rem = db_session.scalar(select(TaskReminder))
+    assert rem is not None
+
+    # Simulate a worker crash leaving the reminder stuck in 'processing' 10 minutes ago
+    now = due - timedelta(minutes=50)
+    rem.status = "processing"
+    rem.last_attempted_at = now - timedelta(minutes=10)
+    db_session.commit()
+
+    # Running processor recovers and delivers it cleanly
+    res = process_due_reminders(db_session, now_utc=now)
+    assert res["recovered"] == 1
+    assert res["delivered"] == 1
+
+    # Simulate a reminder waiting for exponential backoff in the future -> must NOT run yet
+    rem_backoff = TaskReminder(
+        user_id=rem.user_id,
+        task_id=rem.task_id,
+        offset_minutes=10,
+        scheduled_for=now - timedelta(minutes=5),
+        status="pending",
+        attempts=1,
+        next_retry_at=now + timedelta(minutes=2),
+        idempotency_key="backoff-test-key",
+    )
+    db_session.add(rem_backoff)
+    db_session.commit()
+
+    early = process_due_reminders(db_session, now_utc=now)
+    assert early["checked"] == 0
+    assert early["delivered"] == 0
+
+    # Once next_retry_at passes, it delivers cleanly
+    late = process_due_reminders(db_session, now_utc=now + timedelta(minutes=3))
+    assert late["delivered"] == 1

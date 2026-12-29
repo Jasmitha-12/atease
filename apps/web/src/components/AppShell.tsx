@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 
+import { api } from "@/lib/api";
 import { useAuth } from "./AuthProvider";
 
 const NAV_ITEMS = [
@@ -32,6 +33,28 @@ const NAV_ITEMS = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, loading, logout } = useAuth();
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+
+  useEffect(() => {
+    if (!user || pathname === "/login" || pathname === "/register") return;
+    let active = true;
+    const fetchCount = () => {
+      api
+        .getUnreadNotificationCount()
+        .then((res) => {
+          if (active) setUnreadCount(res.unread);
+        })
+        .catch(() => {
+          // Silently ignore transient unread badge errors
+        });
+    };
+    fetchCount();
+    const timer = window.setInterval(fetchCount, 60000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [user, pathname]);
 
   if (pathname === "/login" || pathname === "/register") {
     return <main className="min-h-screen bg-canvas text-zinc-100">{children}</main>;
@@ -77,7 +100,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                {item.label}
+                <span className="flex-1">{item.label}</span>
+                {item.href === "/notifications" && unreadCount > 0 && (
+                  <span
+                    aria-label={`${unreadCount} unread notifications`}
+                    className="rounded-full bg-indigo-500 px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                  >
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                )}
               </Link>
             );
           })}
@@ -108,13 +139,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Sparkles className="h-4 w-4 text-indigo-400" />
             <span className="text-sm font-semibold text-white">LifeOS</span>
           </div>
-          <button
-            type="button"
-            onClick={logout}
-            className="rounded-md border border-zinc-800 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
-          >
-            Sign out
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/notifications"
+              aria-label="Notifications"
+              className="relative rounded-md border border-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-800"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-indigo-500 px-1 text-[9px] font-semibold text-white">
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              )}
+            </Link>
+            <button
+              type="button"
+              onClick={logout}
+              className="rounded-md border border-zinc-800 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+            >
+              Sign out
+            </button>
+          </div>
         </header>
 
         <main className="flex-1 overflow-y-auto px-4 py-6 pb-24 sm:px-6 lg:px-8 md:pb-8">

@@ -4,8 +4,9 @@ from typing import List
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ROOT_ENV_PATH = Path(__file__).resolve().parents[3] / ".env"
-API_ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
+_RESOLVED_PARENTS = Path(__file__).resolve().parents
+ROOT_ENV_PATH = (_RESOLVED_PARENTS[3] / ".env") if len(_RESOLVED_PARENTS) > 3 else Path("/app/.env")
+API_ENV_PATH = (_RESOLVED_PARENTS[1] / ".env") if len(_RESOLVED_PARENTS) > 1 else Path("/app/.env")
 
 
 class Settings(BaseSettings):

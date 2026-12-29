@@ -330,10 +330,32 @@ export const api = {
     }),
 
   processDueReminders: () =>
-    apiRequest<{ checked: number; delivered: number; cancelled: number; quiet_hours_deferred: number }>(
+    apiRequest<{ checked: number; recovered?: number; delivered: number; cancelled: number; quiet_hours_deferred: number; failed?: number }>(
       "/api/v1/notifications/process-due",
       { method: "POST" }
     ),
+
+  getUnreadNotificationCount: () =>
+    apiRequest<{ unread: number }>("/api/v1/notifications/unread-count"),
+
+  getVapidPublicKey: () =>
+    apiRequest<{ configured: boolean; public_key: string | null }>(
+      "/api/v1/notifications/push/vapid-public-key"
+    ),
+
+  listPushSubscriptions: () =>
+    apiRequest<Array<{ id: string; endpoint: string; user_agent: string | null; is_active: boolean; created_at: string }>>(
+      "/api/v1/notifications/push/subscriptions"
+    ),
+
+  savePushSubscription: (payload: { endpoint: string; p256dh: string; auth: string; user_agent?: string | null }) =>
+    apiRequest<{ id: string; endpoint: string; is_active: boolean }>("/api/v1/notifications/push/subscriptions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  deletePushSubscription: (id: string) =>
+    apiRequest<void>(`/api/v1/notifications/push/subscriptions/${id}`, { method: "DELETE" }),
 
   getDailyBriefing: () => apiRequest<DailyBriefing>("/api/v1/briefing/daily"),
 
