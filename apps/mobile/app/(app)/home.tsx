@@ -29,8 +29,8 @@ export default function HomeScreen() {
         </View>
 
         <Text style={styles.note}>
-          Milestone M1 covers authentication and session persistence only. Tasks, Calendar,
-          Notifications, and Voice (using expo-audio) begin in M2–M4 after approval.
+          M1 (Auth), M2 (Tasks &amp; Alerts), M3 (Calendar), and M4 (Tap-to-Talk Voice using
+          expo-audio) are active. Native push notifications remain paused pending approval.
         </Text>
 
         <Pressable style={styles.logoutBtn} onPress={() => void logout()}>

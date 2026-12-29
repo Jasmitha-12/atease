@@ -1,7 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
-import { ApiError, createApiClient } from "../api/client";
+import { ApiError, createApiClient, type LifeOSApiClient } from "../api/client";
 import { getEnvConfig } from "../config/env";
+import {
+  registerAndroidFcmDevice,
+  subscribeToFcmTokenRefresh,
+  unregisterCurrentFcmDevice,
+} from "../notifications/pushService";
 import type { LoginRequest, RegisterRequest, UpdateUserRequest, UserResponse } from "../types/auth";
 import { secureTokenStorage } from "./tokenStorage";
 
@@ -12,6 +17,7 @@ interface AuthContextValue {
   sessionExpired: boolean;
   apiBaseUrl: string;
   appEnv: "development" | "production";
+  api: LifeOSApiClient;
   login: (payload: LoginRequest) => Promise<void>;
   register: (payload: RegisterRequest) => Promise<void>;
   updateProfile: (payload: UpdateUserRequest) => Promise<UserResponse>;
@@ -111,12 +117,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [api]
   );
 
+  // Register Android FCM token while authenticated & listen for rotations
+  useEffect(() => {
+    if (!user || !token) return;
+    void registerAndroidFcmDevice(api);
+    const unsub = subscribeToFcmTokenRefresh(api);
+    return () => unsub();
+  }, [user, token, api]);
+
   const logout = useCallback(async () => {
+    // Unregister device token BEFORE clearing JWT so the DELETE call is authenticated
+    await unregisterCurrentFcmDevice(api);
     await secureTokenStorage.clearToken();
     setToken(null);
     setUser(null);
     setSessionExpired(false);
-  }, []);
+  }, [api]);
 
   const clearSessionNotice = useCallback(() => {
     setSessionExpired(false);
@@ -130,13 +146,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sessionExpired,
       apiBaseUrl: env.apiBaseUrl,
       appEnv: env.appEnv,
+      api,
       login,
       register,
       updateProfile,
       logout,
       clearSessionNotice,
     }),
-    [user, token, loading, sessionExpired, env.apiBaseUrl, env.appEnv, login, register, updateProfile, logout, clearSessionNotice]
+    [user, token, loading, sessionExpired, env.apiBaseUrl, env.appEnv, api, login, register, updateProfile, logout, clearSessionNotice]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

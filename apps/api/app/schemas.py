@@ -633,3 +633,39 @@ class PushSubscriptionResponse(BaseModel):
 class VapidPublicKeyResponse(BaseModel):
     configured: bool
     public_key: str | None = None
+
+
+# --- Phase M5: Native Mobile Push (FCM) ---
+class DeviceTokenCreateRequest(BaseModel):
+    fcm_token: str = Field(min_length=20, max_length=4096)
+    platform: Literal["android", "ios"]
+    device_name: str | None = Field(default=None, max_length=120)
+    app_version: str | None = Field(default=None, max_length=32)
+
+    @field_validator("fcm_token")
+    @classmethod
+    def token_not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or len(cleaned) < 20:
+            raise ValueError("A valid FCM registration token is required.")
+        return cleaned
+
+
+class DeviceTokenUpdateRequest(BaseModel):
+    fcm_token: str | None = Field(default=None, min_length=20, max_length=4096)
+    device_name: str | None = Field(default=None, max_length=120)
+    app_version: str | None = Field(default=None, max_length=32)
+    is_active: bool | None = None
+
+
+class DeviceTokenResponse(BaseModel):
+    id: uuid.UUID
+    platform: str
+    device_name: str | None
+    app_version: str | None
+    token_suffix: str
+    is_active: bool
+    last_seen_at: datetime
+    last_error: str | None
+    created_at: datetime
+    updated_at: datetime

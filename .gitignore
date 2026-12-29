@@ -12,6 +12,7 @@
 id_rsa*
 id_ed25519*
 deploy/certbot/
+firebase-service-account*.json
 
 # Python
 __pycache__/

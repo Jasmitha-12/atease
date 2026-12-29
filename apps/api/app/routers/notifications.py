@@ -9,9 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import Notification, PushSubscription, RecurringTaskRule, Task, TaskReminder, User
+from app.models import DeviceToken, Notification, PushSubscription, RecurringTaskRule, Task, TaskReminder, User
 from app.schemas import (
     DailyBriefingResponse,
+    DeviceTokenCreateRequest,
+    DeviceTokenResponse,
+    DeviceTokenUpdateRequest,
     NotificationPreferenceResponse,
     NotificationPreferenceUpdateRequest,
     NotificationResponse,
@@ -34,6 +37,7 @@ from app.services.notifications import (
     build_daily_briefing,
     get_or_create_preferences,
     process_due_reminders,
+    register_device_token,
 )
 from app.services.recurrence import generate_rule_occurrences
 
@@ -290,6 +294,120 @@ def delete_push_subscription(
     if sub is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Push subscription not found.")
     db.delete(sub)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- Native Mobile FCM Device Tokens (Phase M5) ---
+def _serialize_device(device: DeviceToken) -> DeviceTokenResponse:
+    suffix = device.fcm_token[-6:] if len(device.fcm_token) >= 6 else device.fcm_token
+    return DeviceTokenResponse(
+        id=device.id,
+        platform=device.platform,
+        device_name=device.device_name,
+        app_version=device.app_version,
+        token_suffix=f"...{suffix}",
+        is_active=device.is_active,
+        last_seen_at=device.last_seen_at,
+        last_error=device.last_error,
+        created_at=device.created_at,
+        updated_at=device.updated_at,
+    )
+
+
+@router.get("/notifications/devices", response_model=list[DeviceTokenResponse])
+def list_device_tokens(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[DeviceTokenResponse]:
+    devices = list(
+        db.scalars(
+            select(DeviceToken)
+            .where(DeviceToken.user_id == current_user.id)
+            .order_by(DeviceToken.updated_at.desc())
+        )
+    )
+    return [_serialize_device(d) for d in devices]
+
+
+@router.post(
+    "/notifications/devices",
+    response_model=DeviceTokenResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def upsert_device_token(
+    payload: DeviceTokenCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DeviceTokenResponse:
+    device = register_device_token(
+        db,
+        user_id=current_user.id,
+        fcm_token=payload.fcm_token,
+        platform=payload.platform,
+        device_name=payload.device_name,
+        app_version=payload.app_version,
+    )
+    return _serialize_device(device)
+
+
+@router.patch("/notifications/devices/{device_id}", response_model=DeviceTokenResponse)
+def update_device_token(
+    device_id: uuid.UUID,
+    payload: DeviceTokenUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DeviceTokenResponse:
+    device = db.scalar(
+        select(DeviceToken).where(
+            DeviceToken.id == device_id,
+            DeviceToken.user_id == current_user.id,
+        )
+    )
+    if device is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
+    if payload.fcm_token is not None:
+        # Delegate through transactional reassignment so cross-account uniqueness is preserved
+        updated = register_device_token(
+            db,
+            user_id=current_user.id,
+            fcm_token=payload.fcm_token,
+            platform=device.platform,
+            device_name=payload.device_name if payload.device_name is not None else device.device_name,
+            app_version=payload.app_version if payload.app_version is not None else device.app_version,
+        )
+        return _serialize_device(updated)
+    if payload.device_name is not None:
+        device.device_name = payload.device_name
+    if payload.app_version is not None:
+        device.app_version = payload.app_version
+    if payload.is_active is not None:
+        device.is_active = payload.is_active
+    db.commit()
+    db.refresh(device)
+    return _serialize_device(device)
+
+
+@router.delete(
+    "/notifications/devices/{device_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+def delete_device_token(
+    device_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    device = db.scalar(
+        select(DeviceToken).where(
+            DeviceToken.id == device_id,
+            DeviceToken.user_id == current_user.id,
+        )
+    )
+    if device is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
+    device.is_active = False
+    device.last_error = "user_logged_out"
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

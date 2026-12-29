@@ -9,8 +9,18 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import CalendarEvent, Notification, NotificationPreference, Task, TaskReminder, User
+from app.models import (
+    CalendarEvent,
+    DeviceToken,
+    Notification,
+    NotificationPreference,
+    PushDelivery,
+    Task,
+    TaskReminder,
+    User,
+)
 from app.services.date_resolver import safe_zoneinfo
+from app.services.notification_channels import FCMDeliveryAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -232,6 +242,7 @@ def process_due_reminders(
             rem.next_retry_at = None
             rem.last_error = None
             db.flush()
+            enqueue_fcm_deliveries(db, notif=notif, reminder_id=rem.id)
             delivered += 1
         except IntegrityError as exc:
             db.rollback()
@@ -250,12 +261,209 @@ def process_due_reminders(
             continue
 
     db.commit()
+    # Best-effort per-device FCM fan-out AFTER in-app notifications are durably committed
+    push_stats = process_pending_push_deliveries(db, now_utc=now, user_id=user_id)
     return {
         "checked": len(due),
         "recovered": recovered,
         "delivered": delivered,
         "cancelled": cancelled,
         "quiet_hours_deferred": deferred,
+        "failed": failed,
+        "push_delivered": push_stats["delivered"],
+        "push_retried": push_stats["retried"],
+        "push_invalid_tokens": push_stats["invalid_tokens"],
+    }
+
+
+def register_device_token(
+    db: Session,
+    *,
+    user_id: uuid.UUID,
+    fcm_token: str,
+    platform: str,
+    device_name: str | None = None,
+    app_version: str | None = None,
+) -> DeviceToken:
+    """Transactionally register/refresh an FCM token and guarantee single active owner."""
+    now = datetime.now(timezone.utc)
+    cleaned_token = fcm_token.strip()
+
+    # 1. Deactivate this exact FCM token on any OTHER user account first
+    other_active = list(
+        db.scalars(
+            select(DeviceToken).where(
+                DeviceToken.fcm_token == cleaned_token,
+                DeviceToken.user_id != user_id,
+                DeviceToken.is_active.is_(True),
+            )
+        )
+    )
+    for row in other_active:
+        row.is_active = False
+        row.last_error = "reassigned_to_another_account"
+        row.updated_at = now
+    if other_active:
+        db.flush()
+
+    # 2. Upsert for the authenticated user
+    existing = db.scalar(
+        select(DeviceToken).where(
+            DeviceToken.user_id == user_id,
+            DeviceToken.fcm_token == cleaned_token,
+        )
+    )
+    if existing is not None:
+        existing.platform = platform
+        existing.device_name = device_name
+        existing.app_version = app_version
+        existing.is_active = True
+        existing.last_error = None
+        existing.last_seen_at = now
+        existing.updated_at = now
+        db.commit()
+        db.refresh(existing)
+        return existing
+
+    device = DeviceToken(
+        user_id=user_id,
+        fcm_token=cleaned_token,
+        platform=platform,
+        device_name=device_name,
+        app_version=app_version,
+        is_active=True,
+        last_seen_at=now,
+    )
+    db.add(device)
+    db.commit()
+    db.refresh(device)
+    return device
+
+
+def enqueue_fcm_deliveries(
+    db: Session,
+    *,
+    notif: Notification,
+    reminder_id: uuid.UUID | None = None,
+) -> int:
+    """Create one durable idempotent PushDelivery row per active device for this notification."""
+    devices = list(
+        db.scalars(
+            select(DeviceToken).where(
+                DeviceToken.user_id == notif.user_id,
+                DeviceToken.is_active.is_(True),
+            )
+        )
+    )
+    created = 0
+    for dev in devices:
+        idem_key = f"push:{notif.id}:{dev.id}"
+        exists = db.scalar(
+            select(PushDelivery).where(PushDelivery.idempotency_key == idem_key)
+        )
+        if exists is not None:
+            continue
+        db.add(
+            PushDelivery(
+                user_id=notif.user_id,
+                notification_id=notif.id,
+                reminder_id=reminder_id,
+                device_token_id=dev.id,
+                channel="fcm_mobile",
+                status="pending",
+                idempotency_key=idem_key,
+            )
+        )
+        created += 1
+    if created:
+        db.flush()
+    return created
+
+
+def process_pending_push_deliveries(
+    db: Session,
+    *,
+    now_utc: datetime | None = None,
+    user_id: uuid.UUID | None = None,
+    adapter: FCMDeliveryAdapter | None = None,
+    max_attempts: int = 3,
+) -> dict[str, int]:
+    """Independently dispatch & retry each per-device PushDelivery row."""
+    fcm = adapter or FCMDeliveryAdapter()
+    if not fcm.is_configured():
+        return {"checked": 0, "delivered": 0, "retried": 0, "invalid_tokens": 0, "failed": 0}
+
+    now = now_utc or datetime.now(timezone.utc)
+    stmt = select(PushDelivery).where(
+        PushDelivery.status == "pending",
+        PushDelivery.attempts < max_attempts,
+        or_(PushDelivery.next_retry_at.is_(None), PushDelivery.next_retry_at <= now),
+    )
+    if user_id is not None:
+        stmt = stmt.where(PushDelivery.user_id == user_id)
+
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        stmt = stmt.with_for_update(skip_locked=True)
+
+    rows = list(db.scalars(stmt))
+    delivered = 0
+    retried = 0
+    invalid_tokens = 0
+    failed = 0
+
+    for row in rows:
+        dev = db.get(DeviceToken, row.device_token_id)
+        notif = db.get(Notification, row.notification_id)
+        if dev is None or not dev.is_active or notif is None:
+            row.status = "skipped_invalid"
+            row.last_error = "device_inactive_or_missing"
+            continue
+
+        row.last_attempted_at = now
+        row.attempts += 1
+        outcome = fcm.send_to_token(
+            fcm_token=dev.fcm_token,
+            title=notif.title,
+            body=notif.body,
+            data={
+                "notification_id": str(notif.id),
+                "task_id": str(notif.task_id) if notif.task_id else "",
+                "route": "/(app)/tasks" if notif.task_id else "/(app)/alerts",
+            },
+        )
+
+        if outcome.status == "delivered":
+            row.status = "delivered"
+            row.delivered_at = now
+            row.provider_message_id = outcome.provider_message_id
+            row.next_retry_at = None
+            row.last_error = None
+            delivered += 1
+        elif outcome.status == "failed_invalid_token":
+            row.status = "skipped_invalid"
+            row.last_error = outcome.error
+            row.next_retry_at = None
+            dev.is_active = False
+            dev.last_error = outcome.error
+            invalid_tokens += 1
+        else:
+            row.last_error = outcome.error
+            if row.attempts >= max_attempts:
+                row.status = "failed"
+                row.next_retry_at = None
+                failed += 1
+            else:
+                backoff_seconds = min(3600, 60 * (2 ** (row.attempts - 1)))
+                row.next_retry_at = now + timedelta(seconds=backoff_seconds)
+                retried += 1
+
+    db.commit()
+    return {
+        "checked": len(rows),
+        "delivered": delivered,
+        "retried": retried,
+        "invalid_tokens": invalid_tokens,
         "failed": failed,
     }
 

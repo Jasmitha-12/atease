@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     vapid_private_key: str = ""
     vapid_subject: str = "mailto:admin@example.com"
 
+    fcm_enabled: bool = False
+    firebase_credentials_path: str = ""
+    firebase_service_account_json: str = ""
+
     wispr_flow_api_key: str = ""
     wispr_flow_base_url: str = ""
 
