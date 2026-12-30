@@ -59,10 +59,15 @@ export function createApiClient(options: ApiClientOptions) {
     }
 
     let response: Response;
+    const timeoutController = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = timeoutController
+      ? setTimeout(() => timeoutController.abort(), 10_000)
+      : null;
     try {
       response = await fetchFn(`${baseUrl}${path}`, {
         ...init,
         headers,
+        signal: init.signal ?? timeoutController?.signal,
       });
     } catch {
       throw new ApiError(
@@ -70,6 +75,8 @@ export function createApiClient(options: ApiClientOptions) {
         0,
         true
       );
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
 
     let body: unknown = null;

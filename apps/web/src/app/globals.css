@@ -3,11 +3,155 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 
+html,
 body {
-  background-color: #090b10;
-  color: #f4f4f5;
-  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: #f7f8fa;
+  color: #0f172a;
+  font-family: var(--font-plus-jakarta), "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Reference-inspired subtle dot-grid background texture */
+.bg-dot-grid {
+  background-color: #f8f9fb;
+  background-image: radial-gradient(rgba(15, 23, 42, 0.085) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Tactile card lift on hover */
+.card-lift {
+  transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
+}
+.card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.07), 0 2px 8px rgba(15, 23, 42, 0.04);
+  border-color: #d8dee8;
+}
+
+/* Gentle floating motion for hero & footer tactile elements */
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px) rotate(var(--float-rotate, 0deg)); }
+  50% { transform: translateY(-8px) rotate(var(--float-rotate, 0deg)); }
+}
+
+@keyframes floatAlt {
+  0%, 100% { transform: translateY(0px) rotate(var(--float-rotate, 0deg)); }
+  50% { transform: translateY(7px) rotate(var(--float-rotate, 0deg)); }
+}
+
+.animate-float-slow {
+  animation: floatSlow 6.5s ease-in-out infinite;
+}
+
+.animate-float-alt {
+  animation: floatAlt 7.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-slow,
+  .animate-float-alt,
+  .card-lift {
+    animation: none !important;
+    transition: none !important;
+    transform: rotate(var(--float-rotate, 0deg)) !important;
+  }
+}
+
+/*
+ * Light-mode harmonization for existing workspace sub-pages (Tasks, Calendar,
+ * Notifications, Inbox, Review, Integrations, Settings) so the entire app
+ * feels like one coherent ChronoTask-inspired light SaaS product without
+ * modifying any backend logic or event handlers.
+ */
+.lifeos-light-workspace .text-white {
+  color: #0f172a;
+}
+.lifeos-light-workspace .text-zinc-100,
+.lifeos-light-workspace .text-zinc-200 {
+  color: #1e293b;
+}
+.lifeos-light-workspace .text-zinc-300 {
+  color: #334155;
+}
+.lifeos-light-workspace .text-zinc-400 {
+  color: #64748b;
+}
+.lifeos-light-workspace .text-zinc-500 {
+  color: #94a3b8;
+}
+.lifeos-light-workspace .border-zinc-800,
+.lifeos-light-workspace .border-zinc-800\/80,
+.lifeos-light-workspace .border-zinc-700 {
+  border-color: #e5e7eb;
+}
+.lifeos-light-workspace .bg-zinc-900,
+.lifeos-light-workspace .bg-zinc-950 {
+  background-color: #f4f6f9;
+}
+.lifeos-light-workspace .bg-zinc-800,
+.lifeos-light-workspace .bg-zinc-800\/60 {
+  background-color: #f1f5f9;
+}
+.lifeos-light-workspace .hover\:bg-zinc-800:hover,
+.lifeos-light-workspace .hover\:bg-zinc-800\/60:hover {
+  background-color: #eef2f6;
+}
+.lifeos-light-workspace .hover\:text-white:hover {
+  color: #0f172a;
+}
+/* Keep primary filled buttons crisp white-on-blue */
+.lifeos-light-workspace button.bg-indigo-500,
+.lifeos-light-workspace button.bg-indigo-600,
+.lifeos-light-workspace button.bg-emerald-600,
+.lifeos-light-workspace button.bg-rose-600,
+.lifeos-light-workspace button.bg-blue-500,
+.lifeos-light-workspace a.bg-indigo-500,
+.lifeos-light-workspace a.bg-blue-500,
+.lifeos-light-workspace .on-accent {
+  color: #ffffff;
+}
+.lifeos-light-workspace button.bg-indigo-500,
+.lifeos-light-workspace a.bg-indigo-500 {
+  background-color: #3b82f6;
+}
+.lifeos-light-workspace button.bg-indigo-500:hover,
+.lifeos-light-workspace a.bg-indigo-500:hover {
+  background-color: #2563eb;
+}
+.lifeos-light-workspace input,
+.lifeos-light-workspace textarea,
+.lifeos-light-workspace select {
+  background-color: #ffffff;
+  color: #0f172a;
+  border-color: #e2e8f0;
+}
+.lifeos-light-workspace .bg-indigo-500\/15,
+.lifeos-light-workspace .bg-indigo-500\/10,
+.lifeos-light-workspace .bg-indigo-500\/5 {
+  background-color: #eff6ff;
+}
+.lifeos-light-workspace .text-indigo-200,
+.lifeos-light-workspace .text-indigo-300,
+.lifeos-light-workspace .text-indigo-400 {
+  color: #2563eb;
+}
+.lifeos-light-workspace .border-indigo-500\/40,
+.lifeos-light-workspace .border-indigo-500\/30 {
+  border-color: #bfdbfe;
+}
+.lifeos-light-workspace .text-emerald-300,
+.lifeos-light-workspace .text-emerald-400 {
+  color: #059669;
+}
+.lifeos-light-workspace .text-amber-300,
+.lifeos-light-workspace .text-amber-400 {
+  color: #b45309;
+}
+.lifeos-light-workspace .text-rose-300,
+.lifeos-light-workspace .text-rose-400 {
+  color: #be123c;
 }

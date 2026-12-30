@@ -16,7 +16,7 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
-const PUBLIC_ROUTES = new Set(["/login", "/register"]);
+const PUBLIC_ROUTES = new Set(["/", "/login", "/register"]);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -51,7 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const isPublic = PUBLIC_ROUTES.has(pathname);
     if (!user && !isPublic) {
       router.replace("/login");
-    } else if (user && isPublic) {
+    } else if (user && (pathname === "/login" || pathname === "/register")) {
       router.replace("/");
     }
   }, [loading, user, pathname, router]);
